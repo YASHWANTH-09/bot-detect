@@ -36,7 +36,10 @@ export default class Detector {
     'playwrightWebKit',
     'toStringSpoofed',
     'webdriver',
-    ['firefoxDevTools', 'webGLDisabled']
+    ['firefoxDevTools', 'webGLDisabled'],
+    'canvasFingerprint',
+    'webglRenderer',
+    'mouseEntropy'
   ];
 
   setProofOfWorkFn(

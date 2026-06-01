@@ -1,92 +1,161 @@
-# Javascript bot and automation detection library
+# bot-detect
 
-**NOTE**: The research and evaluation of this library was done in 2021. I can
-not guarantee that it is still able to detect all listed bots, nor do I provide
-support for this library. I also do not plan on continuing the development.
+A client-side JavaScript/TypeScript library for detecting headless browsers, automation frameworks, and bot traffic in real time.
 
-## Detected bots
+Built on top of the open-source [dobiadi/bot-detect](https://github.com/dobiadi/bot-detect) foundation and extended with canvas fingerprinting, WebGL renderer analysis, and mouse entropy signals.
 
-The library is aiming to detect the following tools primarily:
+---
 
-* PhantomJS ([https://github.com/ariya/phantomjs](https://github.com/ariya/phantomjs))
-* Selenium Chrome/Firefox ([https://github.com/SeleniumHQ/selenium](https://github.com/SeleniumHQ/selenium))
-* Selenium undetected_chromedriver ([https://github.com/ultrafunkamsterdam/undetected-chromedriver](https://github.com/ultrafunkamsterdam/undetected-chromedriver))
-* Selenium stealth ([https://github.com/diprajpatra/selenium-stealth](https://github.com/diprajpatra/selenium-stealth))
-* Puppeteer Chrome/Firefox ([https://github.com/puppeteer/puppeteer](https://github.com/puppeteer/puppeteer))
-* Puppeteer-extra-plugin-stealth ([https://github.com/berstend/puppeteer-extra/tree/master/packages/puppeteer-extra-plugin-stealth](https://github.com/berstend/puppeteer-extra/tree/master/packages/puppeteer-extra-plugin-stealth))
-* Playwright Chrome/Firefox/WebKit ([https://github.com/microsoft/playwright](https://github.com/microsoft/playwright))
-* SecretAgent/Hero ([https://github.com/ulixee/secret-agent](https://github.com/ulixee/secret-agent))
+## How It Works
 
-These are higher level bots, which have a JavaScript engine enabled. To fully
-utilize the bot detecting capabilities you should ensure that your site cannot
-be used without enabling JavaScript.
+When a user loads a page, the library passively collects signals from the browser environment. On a trigger (e.g. form submit, login attempt), it evaluates all collected signals and returns a verdict: `"human"` or `"bot"`.
 
-You can also find some documentation for each bot detection signal under `src/collector/detections`.
+```
+Page load  →  enableTraps()   (start listening passively)
+User action →  collect()       (gather all signals)
+            →  detect(results) (evaluate → "human" | "bot")
+```
 
-## Demo
+---
 
-The demo page is accessible at [https://bot.dobiadi.dev](https://bot.dobiadi.dev).
-(Please do not use the 'Back' button on your browser because then you will always
-get `Invalid proof of work` as a result)
+## Detection Signals
+
+### Automation Framework Fingerprints
+
+| Signal | What It Detects |
+|---|---|
+| `webdriver` | `navigator.webdriver = true` — set by Selenium, Playwright, Puppeteer |
+| `chromeDriver` | ChromeDriver-specific artifacts on `window.document` and duplicate globals (`Array`, `Promise`, `Symbol`) |
+| `wrongChromeOrder` | Chrome extension APIs appearing in wrong order on `window.chrome` |
+| `inconsistentChromeObject` | Missing or spoofed `window.chrome` object structure |
+| `iframeChromeRuntime` | `chrome.runtime` present inside an iframe (normal Chrome removes it) |
+| `oldSelenium` | Legacy Selenium properties (`__selenium_unwrapped`, `_Selenium_IDE_Recorder`, etc.) |
+| `playwrightOrientation` | Playwright sets `screen.orientation` to a non-standard value |
+| `playwrightWebKit` | Playwright WebKit leaves detectable properties on `window` |
+| `phantomWindow` | PhantomJS-specific properties on `window` |
+
+### Inconsistency / Spoofing Signals
+
+| Signal | What It Detects |
+|---|---|
+| `inconsistentCloneError` | `structuredClone` error message differs from native Chrome behavior |
+| `toStringSpoofed` | Native function `.toString()` returns spoofed result (stealth patches detected) |
+| `inconsistentPermissions` | `navigator.permissions.query` returns values inconsistent with actual browser capabilities |
+| `fakeCreateElement` | `document.createElement` patched or returning wrong prototype |
+
+### Environment / Rendering Signals
+
+| Signal | What It Detects |
+|---|---|
+| `webGLDisabled` | WebGL completely absent — common in minimal headless environments |
+| `webglRenderer` | WebGL renderer string matches known VM/software renderers: SwiftShader, LLVMpipe, VirtualBox, VMware |
+| `canvasFingerprint` | Canvas renders a blank image — headless bots often can't produce real pixel output |
+| `hiddenScroll` | Scrollbar width is 0 — headless browsers don't render real scrollbars |
+| `noHovermq` | CSS `hover: hover` media query fails — bots have no pointer device |
+| `firefoxDevTools` | Firefox DevTools protocol artifacts present |
+
+### Behavioral Signals
+
+| Signal | What It Detects |
+|---|---|
+| `mouseEntropy` | Zero or robotic mouse movement — bots move in perfectly straight lines or not at all |
+
+### Stack Trace Traps
+
+These are active traps set via `enableTraps()`. DOM methods (`querySelector`, `getElementById`, `eval`) are wrapped to inspect their call stack at runtime.
+
+| Trap | What It Detects |
+|---|---|
+| `errorTrapPhantomJS` | `phantomjs` in stack trace |
+| `errorTrapPuppeteer` | `puppeteer` in stack trace |
+| `errorTrapPlaywrightChrome` | `t.default.evaluate` in stack trace |
+| `errorTrapPlaywrightFirefox` | `juggler` in stack trace |
+| `errorTrapPlaywrightWebKit` | `evaluate@` / `callFunctionOn@` in stack trace |
+| `errorTrapSeleniumChrome` | `callFunction` + `apply.css selector` in stack trace |
+
+---
 
 ## Usage
 
-This library is not published as an npm package.
+Build the library:
 
-You can build it using
 ```bash
 npm run build
 ```
 
-This will output two files, `botdetect.min.js` and `botdetect-clean.min.js`. The
-only difference between the two is whether it includes polyfills or not.
+This outputs `botdetect.min.js` (with polyfills) and `botdetect-clean.min.js` (without).
 
-Include one of them on your website and then you can utilize the bot detection functionality.
+Include one on your page:
 
-Initialize it on site load:
+```html
+<script src="botdetect.min.js"></script>
+```
+
+Initialize on page load:
+
 ```javascript
 BotDetect.collector.enableTraps();
 ```
 
-Then later on a user action that requires validation:
+Evaluate on a user action:
+
 ```javascript
 const results = await BotDetect.collector.collect();
-// 'results' will contain a list of suspicious flags related to bots
-// You can do whatever you want with it, but a default evaluator is available
-// as BotDetect.detector to return 'human'/'bot' based on the flags.
+// results: string[] of triggered signal names
 
-const output = BotDetect.detector.detect(results);
-// By default the output is either 'bot' or 'human'
+const verdict = BotDetect.detector.detect(results);
+// verdict: "human" | "bot"
 ```
 
-## Considerations
+### Proof-of-Work Integration
 
-It is always better to catch threats as soon as possible so if you can, you should
-also enable server-side protections as well.
-For example the demo page uses HAProxy with the following features:
-* Request rate limiting on a per IP basis
-* IP blacklist based on https://github.com/stamparm/ipsum
-* User-Agent HTTP header filtering based on https://github.com/JayBizzle/Crawler-Detect/blob/master/src/Fixtures/Crawlers.php
-* Proper Content-Security-Policy header to prohibit the browser from loading unwanted scripts
+Tie the verdict to a server-side token so it can't be bypassed by skipping the JS:
 
-Additionally, the method described in the `Usage` section of this document is just a quick example.
-If you purely rely on JavaScript to block requests from bots to your backend, then it is easy to bypass.
+```javascript
+BotDetect.detector.setProofOfWorkFn((isBot, token) => {
+  return isBot ? sha256('bot' + token) : sha256('human' + token);
+});
 
-Imagine that someone can just send POST requests to `/login` via `curl` without even loading your page.
-The simplest way to solve this is via CSRF tokens:
-* Generate a random token server-side and send it to the client when they load the login page.
-* When they submit the login form, also pass this token alongside other data in the POST request.
-* The server should validate that the token is present, and it has the expected value.
+const verdict = BotDetect.detector.detect(results, serverToken);
+// Send 'verdict' to your backend and verify server-side
+```
 
-Note that in practice it only ensures that the attacker loaded the webpage first before sending a POST
-request. It is still possible to automate this via `curl` if you can parse out the token from the HTML.
+---
 
-The demo page follows a similar logic:
-* The webserver generates a random token and sends it to the client when they load the page.
-* The `BotDetect` library's `detector` can take an arbitrary function via its `BotDetect.detector.setProofOfWorkFn`
-  method. This function takes two arguments; the bot detection result (boolean) and the token (string),
-  and outputs a new token generated from the two. This new token is then added to the POST request.
-* The server receives this new token. It also knows the original token and the proofOfWork function and
-  the fact that the bot detection can result in either true or false. So it calculates both possibilities
-  and compares them to the received token to determine whether the request came from a bot or a human.
-  Of course invalid tokens are simply rejected.
+## Architecture
+
+```
+src/
+├── index.ts                  # Exports BotDetect.collector + BotDetect.detector
+├── collector/
+│   ├── Collector.ts          # Runs all detections, manages traps
+│   ├── IframeContext.ts      # Sandboxed iframe for cross-context checks
+│   ├── setTrap.ts            # Stack-trace trap factory
+│   ├── utils.ts              # isNative, isChromium, isWebKit helpers
+│   └── detections/           # One folder per signal (20 total)
+└── detector/
+    └── Detector.ts           # Maps signals → bot/human verdict
+```
+
+Each detection is an `async () => Promise<boolean>` function. `true` = suspicious. The `Detector` evaluates them with both single-signal rules and AND-combination rules (e.g. `firefoxDevTools + hiddenScroll` together = bot).
+
+---
+
+## Detected Bots
+
+- PhantomJS
+- Selenium (Chrome / Firefox)
+- Selenium with undetected-chromedriver
+- Selenium stealth
+- Puppeteer (Chrome / Firefox)
+- Puppeteer-extra-plugin-stealth
+- Playwright (Chrome / Firefox / WebKit)
+- SecretAgent / Hero
+
+---
+
+## Limitations
+
+- Signals were validated against automation tools as of 2021–2024. Stealth tools evolve.
+- JavaScript-only: bots that bypass page load entirely (raw HTTP) won't be caught here — use CSRF tokens and server-side rate limiting alongside this.
+- `mouseEntropy` requires actual mouse movement; touch-only or keyboard-only users will be flagged. Consider excluding mobile UAs or weighting this signal lower.

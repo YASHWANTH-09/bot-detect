@@ -17,6 +17,9 @@ import webdriver from './detections/webdriver/webdriver';
 import webGLDisabled from './detections/webgl_disabled/webGLDisabled';
 import IframeContext from './IframeContext';
 import setTrap from './setTrap';
+import canvasFingerprint from './detections/canvas_fingerprint/canvasFingerprint';
+import webglRenderer from './detections/webgl_renderer/webglRenderer';
+import mouseEntropy, { enableMouseTracking } from './detections/mouse_entropy/mouseEntropy';
 
 type DetectionFunction = () => Promise<boolean>;
 
@@ -42,7 +45,10 @@ export default class Collector {
     playwrightWebKit,
     toStringSpoofed,
     webdriver,
-    webGLDisabled
+    webGLDisabled,
+    canvasFingerprint,
+    webglRenderer,
+    mouseEntropy
   };
 
   trapSelectors = [
@@ -103,6 +109,7 @@ export default class Collector {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
       // @ts-ignore
       toRestore.push(() => (apiObj[func] = original));
+      enableMouseTracking();
     }
   }
 }
